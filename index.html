@@ -1,0 +1,271 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<title>Candle Alert</title>
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<style>
+    html, body {
+        background-color: #000 !important;
+        margin: 0;
+        padding: 0;
+        font-family: 'Segoe UI', Roboto, sans-serif;
+        color: #e0e0e0;
+        text-align: center;
+    }
+    h1 {
+        color: #00f7ff;
+        text-shadow: 0 0 8px #00f7ff;
+        margin-top: 20px;
+    }
+    .inputs {
+        display: flex;
+        justify-content: center;
+        gap: 15px;
+        margin-top: 20px;
+    }
+    label {
+        font-size: 0.9em;
+        display: block;
+    }
+    input {
+        background-color: #1a1a1a;
+        border: 1px solid #333;
+        border-radius: 6px;
+        padding: 5px;
+        color: #fff;
+        font-size: 1em;
+        width: 60px;
+        text-align: center;
+    }
+    button {
+        margin-top: 20px;
+        padding: 8px 16px;
+        background: transparent;
+        border: 1px solid #00f7ff;
+        border-radius: 8px;
+        color: #00f7ff;
+        font-size: 1em;
+        cursor: pointer;
+    }
+    button:disabled {
+        opacity: 0.4;
+    }
+    .status {
+        margin-top: 10px;
+        font-size: 1.1em;
+        color: #bbb;
+        text-shadow: 0 0 5px #00f7ff;
+    }
+    .popup {
+        position: fixed;
+        top: 50%;
+        left: 50%;
+        transform: translate(-50%, -50%);
+        background: #111;
+        color: #00f7ff;
+        padding: 20px;
+        border-radius: 10px;
+        text-align: center;
+        box-shadow: 0 0 15px #00f7ff;
+        display: none;
+        z-index: 9999;
+    }
+    .circle-container {
+        margin: 30px auto;
+        width: 200px;
+        height: 200px;
+        position: relative;
+    }
+    svg {
+        transform: rotate(-90deg);
+        position: absolute;
+        top: 0;
+        left: 0;
+    }
+    .circle-bg {
+        fill: none;
+        stroke: #222;
+        stroke-width: 10;
+    }
+    .circle-progress {
+        fill: none;
+        stroke: #00f7ff;
+        stroke-width: 10;
+        stroke-linecap: round;
+        stroke-dasharray: 440;
+        stroke-dashoffset: 440;
+    }
+    .clock-text {
+        position: absolute;
+        top: 45%;
+        left: 50%;
+        transform: translate(-50%, -50%);
+        font-size: 1.4em;
+        color: #00f7ff;
+        text-shadow: 0 0 5px #00f7ff;
+    }
+    .time-left {
+        position: absolute;
+        top: 60%;
+        left: 50%;
+        transform: translate(-50%, -50%);
+        font-size: 1.1em;
+        color: #ffcc00;
+        text-shadow: 0 0 5px #ffcc00;
+    }
+</style>
+</head>
+<body>
+    <h1>Candle Alert</h1>
+
+    <div class="inputs">
+        <div>
+            <label>Interval (s)</label>
+            <input type="number" id="interval" value="300" min="10">
+        </div>
+        <div>
+            <label>Before (s)</label>
+            <input type="number" id="beforeTime" value="30" min="0">
+        </div>
+    </div>
+
+    <div>
+        <button id="startBtn">Start Alerts</button>
+        <button id="stopBtn" disabled>Stop Alerts</button>
+    </div>
+
+    <div class="status" id="status"></div>
+
+    <div class="circle-container">
+        <svg width="200" height="200">
+            <circle class="circle-bg" cx="100" cy="100" r="70" />
+            <circle class="circle-progress" cx="100" cy="100" r="70" />
+        </svg>
+        <div class="clock-text" id="clockDisplay">00:00:00</div>
+        <div class="time-left" id="timeLeft">00:00</div>
+    </div>
+
+    <div class="popup" id="popup">
+        <div id="popupMsg">⏰ Time's up!</div>
+        <button onclick="closePopup()">OK</button>
+    </div>
+
+    <audio id="alertSound" src="https://actions.google.com/sounds/v1/cartoon/wood_plank_flicks.ogg" preload="auto"></audio>
+
+<script>
+let running = false;
+let intervalSec = 300;
+let beforeSec = 30;
+let nextAlertTime = null;
+let soundReady = false;
+
+function closePopup() {
+    document.getElementById('popup').style.display = 'none';
+}
+
+function showPopup(message) {
+    document.getElementById('popupMsg').textContent = message;
+    document.getElementById('popup').style.display = 'block';
+}
+
+function playAlert() {
+    if (soundReady) {
+        document.getElementById('alertSound').play();
+    }
+    showPopup("⏰ Check the candle!");
+}
+
+function calculateNextAlert() {
+    const now = new Date();
+    const currentSec = now.getHours() * 3600 + now.getMinutes() * 60 + now.getSeconds();
+    const nextMultiple = Math.ceil((currentSec + beforeSec) / intervalSec) * intervalSec;
+    const alertTimeSec = nextMultiple - beforeSec;
+    let alertTime = new Date(now.getFullYear(), now.getMonth(), now.getDate(), 0, 0, alertTimeSec);
+    if (alertTime <= now) {
+        alertTime.setSeconds(alertTime.getSeconds() + intervalSec);
+    }
+    return alertTime;
+}
+
+function formatTimeLeft(ms) {
+    const totalSec = Math.max(0, Math.floor(ms / 1000));
+    const m = String(Math.floor(totalSec / 60)).padStart(2, '0');
+    const s = String(totalSec % 60).padStart(2, '0');
+    return `${m}:${s}`;
+}
+
+function update() {
+    if (!running) return;
+    const now = new Date();
+    const hh = String(now.getHours()).padStart(2, '0');
+    const mm = String(now.getMinutes()).padStart(2, '0');
+    const ss = String(now.getSeconds()).padStart(2, '0');
+    document.getElementById('clockDisplay').textContent = `${hh}:${mm}:${ss}`;
+
+    const remaining = nextAlertTime - now;
+    document.getElementById('timeLeft').textContent = formatTimeLeft(remaining);
+
+    // Update circle progress
+    const totalPeriod = intervalSec * 1000;
+    const progress = 1 - (remaining / totalPeriod);
+    document.querySelector('.circle-progress').style.strokeDashoffset = 440 - (440 * progress);
+
+    if (remaining <= 0) {
+        playAlert();
+        nextAlertTime = calculateNextAlert();
+        document.getElementById('status').textContent = `Next alert at ${nextAlertTime.toLocaleTimeString()}`;
+    }
+
+    requestAnimationFrame(update);
+}
+
+function startAlerts() {
+    intervalSec = parseInt(document.getElementById('interval').value, 10);
+    beforeSec = parseInt(document.getElementById('beforeTime').value, 10);
+
+    if (intervalSec < 10) {
+        showPopup("Interval must be at least 10 seconds.");
+        return;
+    }
+
+    document.getElementById('alertSound').play().then(() => {
+        document.getElementById('alertSound').pause();
+        document.getElementById('alertSound').currentTime = 0;
+        soundReady = true;
+    }).catch(() => { soundReady = true; });
+
+    nextAlertTime = calculateNextAlert();
+    document.getElementById('status').textContent = `Next alert at ${nextAlertTime.toLocaleTimeString()}`;
+
+    running = true;
+    requestAnimationFrame(update);
+
+    document.getElementById('startBtn').disabled = true;
+    document.getElementById('stopBtn').disabled = false;
+}
+
+function stopAlerts() {
+    running = false;
+    document.querySelector('.circle-progress').style.strokeDashoffset = 440;
+    document.getElementById('status').textContent = "Alerts stopped.";
+    document.getElementById('clockDisplay').textContent = "00:00:00";
+    document.getElementById('timeLeft').textContent = "00:00";
+    document.getElementById('startBtn').disabled = false;
+    document.getElementById('stopBtn').disabled = true;
+}
+
+document.getElementById('startBtn').addEventListener('click', startAlerts);
+document.getElementById('stopBtn').addEventListener('click', stopAlerts);
+
+// Init clock display even before starting
+(function initClock() {
+    const now = new Date();
+    const hh = String(now.getHours()).padStart(2, '0');
+    const mm = String(now.getMinutes()).padStart(2, '0');
+    const ss = String(now.getSeconds()).padStart(2, '0');
+    document.getElementById('clockDisplay').textContent = `${hh}:${mm}:${ss}`;
+})();
+</script>
+</body>
+</html>
